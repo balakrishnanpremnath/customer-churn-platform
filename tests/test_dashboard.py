@@ -73,7 +73,20 @@ def test_historical_analytics_page():
     )
 
     if summary_path.is_file():
-        assert len(app.metric) == 3
+        historical_metrics = [
+            metric for metric in app.metric
+            if not metric.label.startswith("Selected Period ")
+        ]
+
+        assert len(historical_metrics) == 3
+
+        assert {
+            metric.label for metric in historical_metrics
+        } == {
+            "Historical Revenue",
+            "Unique Customers",
+            "Purchase Lines",
+        }
     else:
         # Fresh GitHub clones may not contain
         # locally generated analytics reports.
@@ -390,7 +403,27 @@ def test_monthly_date_range_filter(monkeypatch):
 
         pd.testing.assert_frame_equal(actual, expected)
 
-        assert get_metrics() == original_metrics
+        expected_period_metrics = {
+            "Selected Period Revenue": (
+                f"{expected['revenue'].sum():,.2f}"
+            ),
+            "Selected Period Invoices": (
+                f"{expected['invoices'].sum():,.0f}"
+            ),
+            "Selected Period Purchase Lines": (
+                f"{expected['purchase_lines'].sum():,.0f}"
+            ),
+            "Selected Period Units": (
+                f"{expected['units'].sum():,.0f}"
+            ),
+        }
+
+        expected_metrics = {
+            **original_metrics,
+            **expected_period_metrics,
+        }
+
+        assert get_metrics() == expected_metrics
         assert get_country_trace() == original_country_trace
 
     slider_key = "historical_month_range"

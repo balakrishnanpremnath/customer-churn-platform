@@ -216,10 +216,55 @@ elif page == "Historical Analytics":
                     st.caption(
                         f"Showing {len(selected_months)} of "
                         f"{len(complete_months)} complete months. "
-                        "This filter applies to both monthly charts "
-                        "and the monthly CSV. Historical summary "
+                        "This filter applies to selected period KPIs, "
+                        "both monthly charts and the monthly CSV. "
+                        "Historical summary "
                         "KPIs remain unchanged."
                     )
+
+                    st.subheader("Selected Period Summary")
+
+                    st.caption(
+                        f"Selected period: "
+                        f"{selected_months['month'].iloc[0]} to "
+                        f"{selected_months['month'].iloc[-1]}"
+                    )
+
+                    period_revenue = selected_months["revenue"].sum()
+                    period_invoices = selected_months["invoices"].sum()
+                    period_lines = selected_months["purchase_lines"].sum()
+                    period_units = selected_months["units"].sum()
+
+                    p1, p2, p3, p4 = st.columns(4)
+
+                    p1.metric(
+                        "Selected Period Revenue",
+                        f"{period_revenue:,.2f}",
+                    )
+
+                    p2.metric(
+                        "Selected Period Invoices",
+                        f"{period_invoices:,.0f}",
+                    )
+
+                    p3.metric(
+                        "Selected Period Purchase Lines",
+                        f"{period_lines:,.0f}",
+                    )
+
+                    p4.metric(
+                        "Selected Period Units",
+                        f"{period_units:,.0f}",
+                    )
+
+                    st.caption(
+                        "Revenue is expressed in source currency units. "
+                        "Invoice counts are summed across selected months. "
+                        "Monthly unique customer counts are not summed "
+                        "because customers may appear in multiple months."
+                    )
+
+                    st.divider()
 
                     fig = go.Figure()
 
