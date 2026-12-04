@@ -188,12 +188,45 @@ elif page == "Historical Analytics":
                         "No complete monthly data available."
                     )
                 else:
+                    month_options = (
+                        complete_months["month"]
+                        .drop_duplicates()
+                        .tolist()
+                    )
+
+                    selected_months = complete_months
+
+                    if len(month_options) > 1:
+                        start_month, end_month = st.select_slider(
+                            "Select monthly date range",
+                            options=month_options,
+                            value=(
+                                month_options[0],
+                                month_options[-1],
+                            ),
+                            key="historical_month_range",
+                        )
+
+                        selected_months = complete_months.loc[
+                            complete_months["month"].between(
+                                start_month, end_month
+                            )
+                        ]
+
+                    st.caption(
+                        f"Showing {len(selected_months)} of "
+                        f"{len(complete_months)} complete months. "
+                        "This filter applies to both monthly charts "
+                        "and the monthly CSV. Historical summary "
+                        "KPIs remain unchanged."
+                    )
+
                     fig = go.Figure()
 
                     fig.add_trace(
                         go.Scatter(
-                            x=complete_months["month"],
-                            y=complete_months["revenue"],
+                            x=selected_months["month"],
+                            y=selected_months["revenue"],
                             mode="lines+markers",
                             name="Monthly Revenue",
                             hovertemplate=(
@@ -229,8 +262,8 @@ elif page == "Historical Analytics":
 
                     customer_fig = go.Figure(
                         go.Bar(
-                            x=complete_months["month"],
-                            y=complete_months["customers"],
+                            x=selected_months["month"],
+                            y=selected_months["customers"],
                             name="Purchasing Customers",
                             hovertemplate=(
                                 "Month: %{x}<br>"
@@ -259,12 +292,13 @@ elif page == "Historical Analytics":
 
                     st.download_button(
                         label="Download Monthly Analytics CSV",
-                        data=complete_months.to_csv(
+                        data=selected_months.to_csv(
                             index=False
                         ).encode("utf-8"),
                         file_name="historical_monthly_analytics.csv",
                         mime="text/csv",
                         key="download_monthly_analytics",
+                        on_click="ignore",
                     )
 
             else:

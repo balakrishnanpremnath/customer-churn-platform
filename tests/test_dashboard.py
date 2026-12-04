@@ -289,3 +289,148 @@ def test_analytics_csv_downloads(monkeypatch):
 
     assert len(app.exception) == 0
     verify_country_export(countries)
+
+
+
+def test_monthly_date_range_filter(monkeypatch):
+    import json
+    from io import BytesIO
+
+    import pandas as pd
+    import pytest
+    import streamlit as st
+
+    data_dir = ROOT / "data" / "processed"
+
+    required_files = [
+        data_dir / "analytics_summary.json",
+        data_dir / "analytics_monthly.csv",
+        data_dir / "analytics_countries.csv",
+    ]
+
+    if not all(path.is_file() for path in required_files):
+        pytest.skip("Generated analytics files are unavailable")
+
+    monthly = pd.read_csv(required_files[1])
+
+    complete_months = monthly.loc[
+        monthly["month"] < "2011-12"
+    ].sort_values("month").reset_index(drop=True)
+
+    downloads = {}
+    original_button = st.download_button
+
+    def capture_download(*args, **kwargs):
+        downloads[kwargs.get("key")] = kwargs
+        return original_button(*args, **kwargs)
+
+    monkeypatch.setattr(
+        st, "download_button", capture_download
+    )
+
+    app = launch_dashboard()
+    app.radio[0].set_value("Historical Analytics").run()
+
+    assert len(app.exception) == 0
+
+    def get_metrics():
+        return {
+            metric.label: metric.value
+            for metric in app.metric
+        }
+
+    def get_traces():
+        traces = []
+
+        for chart in app.get("plotly_chart"):
+            spec = json.loads(chart.proto.spec)
+            traces.extend(spec["data"])
+
+        return traces
+
+    def get_country_trace():
+        return next(
+            trace for trace in get_traces()
+            if trace.get("orientation") == "h"
+        )
+
+    original_metrics = get_metrics()
+    original_country_trace = get_country_trace()
+
+    def verify_selection(expected):
+        assert len(app.exception) == 0
+
+        expected = expected.reset_index(drop=True)
+        expected_months = expected["month"].tolist()
+
+        traces = get_traces()
+
+        revenue_trace = next(
+            trace for trace in traces
+            if trace.get("name") == "Monthly Revenue"
+        )
+
+        customer_trace = next(
+            trace for trace in traces
+            if trace.get("name") == "Purchasing Customers"
+        )
+
+        assert revenue_trace["x"] == expected_months
+        assert customer_trace["x"] == expected_months
+
+        export = downloads["download_monthly_analytics"]
+
+        assert export["file_name"] == (
+            "historical_monthly_analytics.csv"
+        )
+        assert export["mime"] == "text/csv"
+        assert export["on_click"] == "ignore"
+
+        actual = pd.read_csv(BytesIO(export["data"]))
+
+        pd.testing.assert_frame_equal(actual, expected)
+
+        assert get_metrics() == original_metrics
+        assert get_country_trace() == original_country_trace
+
+    slider_key = "historical_month_range"
+
+    assert app.select_slider(key=slider_key).value == (
+        "2009-12", "2011-11"
+    )
+
+    verify_selection(complete_months)
+
+    downloads.clear()
+
+    app.select_slider(key=slider_key).set_value(
+        ("2010-01", "2010-12")
+    ).run()
+
+    verify_selection(
+        complete_months.loc[
+            complete_months["month"].between(
+                "2010-01", "2010-12"
+            )
+        ]
+    )
+
+    downloads.clear()
+
+    app.select_slider(key=slider_key).set_value(
+        ("2010-06", "2010-06")
+    ).run()
+
+    verify_selection(
+        complete_months.loc[
+            complete_months["month"] == "2010-06"
+        ]
+    )
+
+    downloads.clear()
+
+    app.select_slider(key=slider_key).set_value(
+        ("2009-12", "2011-11")
+    ).run()
+
+    verify_selection(complete_months)
