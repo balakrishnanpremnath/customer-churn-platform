@@ -189,3 +189,103 @@ def test_country_revenue_uk_filter():
     assert len(app.exception) == 0
     assert chart_countries() == expected_all
     assert summary_metrics() == original_metrics
+
+
+
+def test_analytics_csv_downloads(monkeypatch):
+    from io import BytesIO
+
+    import pandas as pd
+    import pytest
+    import streamlit as st
+
+    data_dir = ROOT / "data" / "processed"
+
+    required_files = [
+        data_dir / "analytics_summary.json",
+        data_dir / "analytics_monthly.csv",
+        data_dir / "analytics_countries.csv",
+    ]
+
+    if not all(path.is_file() for path in required_files):
+        pytest.skip("Generated analytics files are unavailable")
+
+    monthly = pd.read_csv(required_files[1])
+    countries = pd.read_csv(required_files[2])
+
+    downloads = {}
+    original_button = st.download_button
+
+    def capture_download(*args, **kwargs):
+        downloads[kwargs.get("key")] = kwargs
+        return original_button(*args, **kwargs)
+
+    monkeypatch.setattr(
+        st, "download_button", capture_download
+    )
+
+    app = launch_dashboard()
+    app.radio[0].set_value("Historical Analytics").run()
+
+    assert len(app.exception) == 0
+
+    monthly_export = downloads["download_monthly_analytics"]
+
+    assert monthly_export["file_name"] == (
+        "historical_monthly_analytics.csv"
+    )
+    assert monthly_export["mime"] == "text/csv"
+
+    monthly_csv = pd.read_csv(
+        BytesIO(monthly_export["data"])
+    )
+
+    expected_monthly = monthly.loc[
+        monthly["month"] < "2011-12"
+    ].sort_values("month").reset_index(drop=True)
+
+    pd.testing.assert_frame_equal(
+        monthly_csv, expected_monthly
+    )
+
+    def verify_country_export(expected):
+        export = downloads["download_country_analytics"]
+
+        assert export["file_name"] == (
+            "historical_country_analytics.csv"
+        )
+        assert export["mime"] == "text/csv"
+        assert export["on_click"] == "ignore"
+
+        actual = pd.read_csv(BytesIO(export["data"]))
+
+        expected = expected.sort_values(
+            "revenue", ascending=False
+        ).reset_index(drop=True)
+
+        pd.testing.assert_frame_equal(actual, expected)
+
+    verify_country_export(countries)
+
+    downloads.clear()
+
+    app.checkbox(
+        key="exclude_uk_country_revenue"
+    ).set_value(True).run()
+
+    assert len(app.exception) == 0
+
+    verify_country_export(
+        countries.loc[
+            countries["country"] != "United Kingdom"
+        ]
+    )
+
+    downloads.clear()
+
+    app.checkbox(
+        key="exclude_uk_country_revenue"
+    ).set_value(False).run()
+
+    assert len(app.exception) == 0
+    verify_country_export(countries)

@@ -257,6 +257,16 @@ elif page == "Historical Analytics":
                         "multiple months. December 2011 is excluded."
                     )
 
+                    st.download_button(
+                        label="Download Monthly Analytics CSV",
+                        data=complete_months.to_csv(
+                            index=False
+                        ).encode("utf-8"),
+                        file_name="historical_monthly_analytics.csv",
+                        mime="text/csv",
+                        key="download_monthly_analytics",
+                    )
+
             else:
                 st.warning(
                     "Monthly analytics file not found. "
@@ -305,7 +315,7 @@ elif page == "Historical Analytics":
                         ]
 
                     st.caption(
-                        "This filter applies only to the country chart. "
+                        "This filter applies to the country chart and CSV. "
                         "Historical summary KPIs remain unchanged."
                     )
 
@@ -349,6 +359,22 @@ elif page == "Historical Analytics":
                         "revenue across the available dataset. "
                         "Totals include partial months and "
                         "are not live business figures."
+                    )
+
+                    st.download_button(
+                        label="Download Country Analytics CSV",
+                        data=comparison_data.sort_values(
+                            "revenue", ascending=False
+                        ).to_csv(index=False).encode("utf-8"),
+                        file_name="historical_country_analytics.csv",
+                        mime="text/csv",
+                        key="download_country_analytics",
+                        on_click="ignore",
+                    )
+
+                    st.caption(
+                        "CSV includes all countries matching "
+                        "the selected filter, not only the top 10."
                     )
 
             else:
