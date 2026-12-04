@@ -290,11 +290,31 @@ elif page == "Historical Analytics":
                         "No country analytics available."
                     )
                 else:
+                    
+                    exclude_uk = st.checkbox(
+                        "Exclude United Kingdom from chart",
+                        value=False,
+                        key="exclude_uk_country_revenue",
+                    )
+
+                    comparison_data = country_data
+
+                    if exclude_uk:
+                        comparison_data = country_data.loc[
+                            country_data["country"] != "United Kingdom"
+                        ]
+
+                    st.caption(
+                        "This filter applies only to the country chart. "
+                        "Historical summary KPIs remain unchanged."
+                    )
+
                     top_countries = (
-                        country_data
+                        comparison_data
                         .nlargest(10, "revenue")
                         .sort_values("revenue")
                     )
+
 
                     country_fig = go.Figure(
                         go.Bar(

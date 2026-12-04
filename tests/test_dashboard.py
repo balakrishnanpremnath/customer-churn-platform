@@ -114,3 +114,78 @@ def test_historical_analytics_chart_sections():
     if country_path.is_file():
         assert len(app.exception) == 0
 
+
+
+def test_country_revenue_uk_filter():
+    import json
+    import pandas as pd
+    import pytest
+
+    data_dir = ROOT / "data" / "processed"
+    summary_path = data_dir / "analytics_summary.json"
+    country_path = data_dir / "analytics_countries.csv"
+
+    if not summary_path.is_file() or not country_path.is_file():
+        pytest.skip("Generated analytics files are unavailable")
+
+    country_data = pd.read_csv(country_path)
+
+    app = launch_dashboard()
+    app.radio[0].set_value("Historical Analytics").run()
+
+    assert len(app.exception) == 0
+
+    def chart_countries():
+        for chart in app.get("plotly_chart"):
+            spec = json.loads(chart.proto.spec)
+
+            for trace in spec["data"]:
+                if trace.get("orientation") == "h":
+                    return list(trace["y"])
+
+        raise AssertionError("Country revenue chart not found")
+
+    def summary_metrics():
+        return [
+            (metric.label, metric.value)
+            for metric in app.metric
+        ]
+
+    original_metrics = summary_metrics()
+
+    expected_all = (
+        country_data
+        .nlargest(10, "revenue")
+        .sort_values("revenue")["country"]
+        .tolist()
+    )
+
+    assert chart_countries() == expected_all
+    assert "United Kingdom" in chart_countries()
+
+    app.checkbox(
+        key="exclude_uk_country_revenue"
+    ).set_value(True).run()
+
+    assert len(app.exception) == 0
+
+    expected_filtered = (
+        country_data.loc[
+            country_data["country"] != "United Kingdom"
+        ]
+        .nlargest(10, "revenue")
+        .sort_values("revenue")["country"]
+        .tolist()
+    )
+
+    assert chart_countries() == expected_filtered
+    assert "United Kingdom" not in chart_countries()
+    assert summary_metrics() == original_metrics
+
+    app.checkbox(
+        key="exclude_uk_country_revenue"
+    ).set_value(False).run()
+
+    assert len(app.exception) == 0
+    assert chart_countries() == expected_all
+    assert summary_metrics() == original_metrics
