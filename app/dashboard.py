@@ -217,7 +217,7 @@ elif page == "Historical Analytics":
                         f"Showing {len(selected_months)} of "
                         f"{len(complete_months)} complete months. "
                         "This filter applies to selected period KPIs, "
-                        "all three monthly charts and the monthly CSV. "
+                        "all four monthly charts and the monthly CSV. "
                         "Historical summary "
                         "KPIs remain unchanged."
                     )
@@ -408,6 +408,104 @@ elif page == "Historical Analytics":
                         "Revenue is expressed in source currency units. "
                         "December 2011 is excluded."
                     )
+
+                    st.divider()
+                    st.subheader("Monthly Revenue Growth")
+
+                    revenue_by_month = complete_months.set_index(
+                        "month"
+                    )["revenue"]
+
+                    previous_month_keys = (
+                        pd.PeriodIndex(
+                            selected_months["month"],
+                            freq="M",
+                        ) - 1
+                    ).astype(str)
+
+                    previous_revenue = pd.Series(
+                        previous_month_keys,
+                        index=selected_months.index,
+                    ).map(revenue_by_month)
+
+                    valid_previous_revenue = previous_revenue.where(
+                        previous_revenue > 0
+                    )
+
+                    monthly_growth = (
+                        selected_months["revenue"]
+                        .sub(previous_revenue)
+                        .div(valid_previous_revenue)
+                        .mul(100)
+                        .round(2)
+                    )
+
+                    growth_values = [
+                        None if pd.isna(value) else float(value)
+                        for value in monthly_growth
+                    ]
+
+                    growth_colors = [
+                        "#94a3b8" if value is None or value == 0
+                        else "#16a34a" if value > 0
+                        else "#dc2626"
+                        for value in growth_values
+                    ]
+
+                    growth_fig = go.Figure(
+                        go.Bar(
+                            x=selected_months["month"].tolist(),
+                            y=growth_values,
+                            marker_color=growth_colors,
+                            name="Monthly Revenue Growth",
+                            hovertemplate=(
+                                "Month: %{x}<br>"
+                                "Revenue Growth: %{y:+.2f}%"
+                                "<extra></extra>"
+                            ),
+                        )
+                    )
+
+                    growth_fig.add_hline(
+                        y=0,
+                        line_dash="dash",
+                        line_color="#94a3b8",
+                    )
+
+                    growth_fig.update_layout(
+                        xaxis_type="category",
+                        xaxis_title="Month",
+                        yaxis_title="Revenue Growth (%)",
+                        yaxis_ticksuffix="%",
+                        height=400,
+                    )
+
+                    st.plotly_chart(
+                        growth_fig,
+                        width="stretch",
+                    )
+
+                    unavailable_months = sum(
+                        value is None for value in growth_values
+                    )
+
+                    st.caption(
+                        "Growth compares each month with its previous "
+                        "calendar month, even when the previous month "
+                        "is outside the selected date range. "
+                        "Growth is unavailable when previous revenue "
+                        "is missing or non-positive. "
+                        f"Unavailable months: {unavailable_months}. "
+                        "December 2011 is excluded."
+                    )
+
+                    if all(
+                        value is None for value in growth_values
+                    ):
+                        st.info(
+                            "Revenue growth is unavailable for "
+                            "the selected period."
+                        )
 
                     st.download_button(
                         label="Download Monthly Analytics CSV",

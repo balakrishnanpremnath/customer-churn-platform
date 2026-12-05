@@ -124,6 +124,7 @@ def test_historical_analytics_chart_sections():
     if monthly_path.is_file():
         assert "Monthly Purchasing Customers" in headings
         assert "Monthly Average Invoice Revenue" in headings
+        assert "Monthly Revenue Growth" in headings
 
     if country_path.is_file():
         assert len(app.exception) == 0
@@ -428,6 +429,7 @@ def test_monthly_date_range_filter(monkeypatch):
             "Monthly Revenue",
             "Purchasing Customers",
             "Average Invoice Revenue",
+            "Monthly Revenue Growth",
         }
 
         verified_chart_names = set()
@@ -447,8 +449,104 @@ def test_monthly_date_range_filter(monkeypatch):
 
         assert verified_chart_names == monthly_chart_names
 
+        growth_trace = next(
+            trace for trace in traces
+            if trace.get("name") == "Monthly Revenue Growth"
+        )
+
+        assert growth_trace["type"] == "bar"
+        assert growth_trace["x"] == expected_months
+
+        revenue_lookup = dict(zip(
+            complete_months["month"],
+            complete_months["revenue"],
+        ))
+
+        expected_growth = []
+
+        for month, revenue in zip(
+            expected["month"],
+            expected["revenue"],
+        ):
+            previous_month = str(
+                pd.Period(month, freq="M") - 1
+            )
+
+            previous_revenue = revenue_lookup.get(
+                previous_month
+            )
+
+            if (
+                previous_revenue is None
+                or pd.isna(previous_revenue)
+                or previous_revenue <= 0
+            ):
+                expected_growth.append(None)
+            else:
+                expected_growth.append(
+                    round(
+                        (revenue - previous_revenue)
+                        / previous_revenue * 100,
+                        2,
+                    )
+                )
+
+        actual_growth = growth_trace["y"]
+
+        assert len(actual_growth) == len(expected_growth)
+
+        for actual, expected_value in zip(
+            actual_growth, expected_growth
+        ):
+            if expected_value is None:
+                assert actual is None
+            else:
+                assert actual == pytest.approx(
+                    expected_value, rel=0, abs=1e-8
+                )
+
+        expected_colors = [
+            "#94a3b8" if value is None or value == 0
+            else "#16a34a" if value > 0
+            else "#dc2626"
+            for value in expected_growth
+        ]
+
+        assert (
+            growth_trace["marker"]["color"]
+            == expected_colors
+        )
+
+        unavailable_count = expected_growth.count(None)
+
         assert any(
-            "all three monthly charts" in caption.value
+            f"Unavailable months: {unavailable_count}."
+            in caption.value
+            for caption in app.caption
+        )
+
+        growth_spec = next(
+            spec
+            for spec in [
+                json.loads(chart.proto.spec)
+                for chart in app.get("plotly_chart")
+            ]
+            if any(
+                trace.get("name") == "Monthly Revenue Growth"
+                for trace in spec["data"]
+            )
+        )
+
+        assert any(
+            shape.get("type") == "line"
+            and shape.get("y0") == 0
+            and shape.get("y1") == 0
+            and shape.get("line", {}).get("dash") == "dash"
+            for shape in growth_spec["layout"]["shapes"]
+        )
+
+        assert any(
+            "all four monthly charts" in caption.value
             for caption in app.caption
         )
 
@@ -637,3 +735,146 @@ def test_average_invoice_revenue_zero_invoices(monkeypatch):
     assert len(app.exception) == 0
     assert get_average_metric() == "100.00"
     assert get_average_trace()["y"] == [100.0]
+
+
+def test_monthly_revenue_growth_edge_cases(monkeypatch):
+    import json
+    from pathlib import Path
+
+    import pandas as pd
+    import pytest
+
+    data_dir = ROOT / "data" / "processed"
+
+    summary_path = data_dir / "analytics_summary.json"
+    monthly_path = data_dir / "analytics_monthly.csv"
+
+    if not summary_path.is_file() or not monthly_path.is_file():
+        pytest.skip("Generated analytics files are unavailable")
+
+    synthetic_monthly = pd.DataFrame({
+        "month": [
+            "2010-01", "2010-02", "2010-03",
+            "2010-04", "2010-05", "2010-07",
+            "2010-08",
+        ],
+        "purchase_lines": [2, 3, 3, 0, 2, 4, 2],
+        "invoices": [1, 1, 1, 0, 1, 1, 1],
+        "customers": [1, 1, 1, 0, 1, 1, 1],
+        "units": [2, 3, 3, 0, 2, 4, 2],
+        "revenue": [
+            100.0, 150.0, 150.0, 0.0,
+            100.0, 200.0, 100.0,
+        ],
+        "average_invoice_revenue": [
+            100.0, 150.0, 150.0, None,
+            100.0, 200.0, 100.0,
+        ],
+    })
+
+    original_read_csv = pd.read_csv
+
+    def mock_read_csv(filepath_or_buffer, *args, **kwargs):
+        if isinstance(filepath_or_buffer, (str, Path)):
+            if (
+                Path(filepath_or_buffer).resolve()
+                == monthly_path.resolve()
+            ):
+                return synthetic_monthly.copy(deep=True)
+
+        return original_read_csv(
+            filepath_or_buffer, *args, **kwargs
+        )
+
+    monkeypatch.setattr(pd, "read_csv", mock_read_csv)
+
+    app = launch_dashboard()
+    app.radio[0].set_value("Historical Analytics").run()
+
+    def get_growth_trace():
+        for chart in app.get("plotly_chart"):
+            spec = json.loads(chart.proto.spec)
+
+            for trace in spec["data"]:
+                if trace.get("name") == "Monthly Revenue Growth":
+                    return trace
+
+        raise AssertionError("Revenue growth chart not found")
+
+    def verify_growth(months, values, colors):
+        assert len(app.exception) == 0
+
+        trace = get_growth_trace()
+
+        assert trace["x"] == months
+        assert trace["y"] == values
+        assert trace["marker"]["color"] == colors
+
+        unavailable_count = values.count(None)
+
+        assert any(
+            f"Unavailable months: {unavailable_count}."
+            in caption.value
+            for caption in app.caption
+        )
+
+        unavailable_message = any(
+            info.value
+            == "Revenue growth is unavailable for the selected period."
+            for info in app.info
+        )
+
+        assert unavailable_message == all(
+            value is None for value in values
+        )
+
+    neutral = "#94a3b8"
+    positive = "#16a34a"
+    negative = "#dc2626"
+
+    verify_growth(
+        synthetic_monthly["month"].tolist(),
+        [None, 50.0, 0.0, -100.0, None, None, -50.0],
+        [
+            neutral, positive, neutral, negative,
+            neutral, neutral, negative,
+        ],
+    )
+
+    single_month_cases = [
+        ("2010-01", None, neutral),
+        ("2010-02", 50.0, positive),
+        ("2010-03", 0.0, neutral),
+        ("2010-04", -100.0, negative),
+        ("2010-05", None, neutral),
+        ("2010-07", None, neutral),
+        ("2010-08", -50.0, negative),
+    ]
+
+    for month, growth, color in single_month_cases:
+        app.select_slider(
+            key="historical_month_range"
+        ).set_value(
+            (month, month)
+        ).run()
+
+        verify_growth(
+            [month],
+            [growth],
+            [color],
+        )
+
+    app.select_slider(
+        key="historical_month_range"
+    ).set_value(
+        ("2010-01", "2010-08")
+    ).run()
+
+    verify_growth(
+        synthetic_monthly["month"].tolist(),
+        [None, 50.0, 0.0, -100.0, None, None, -50.0],
+        [
+            neutral, positive, neutral, negative,
+            neutral, neutral, negative,
+        ],
+    )
