@@ -1,0 +1,72 @@
+name: Continuous Integration
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python 3.12 CI Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Check dependency compatibility
+        run: python -m pip check
+
+      - name: Run artifact-independent tests
+        run: |
+          python -m pytest -q -rs --strict-markers -m "not integration" --junitxml=ci-test-results.xml
+
+      - name: Verify no skipped tests
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("ci-test-results.xml").getroot()
+          cases = root.findall(".//testcase")
+
+          if not cases:
+              raise SystemExit("No CI tests were executed.")
+
+          skipped = [
+              case for case in cases
+              if case.find("skipped") is not None
+          ]
+
+          if skipped:
+              raise SystemExit(
+                  f"Unexpected skipped tests: {len(skipped)}"
+              )
+
+          print(f"Verified {len(cases)} test cases with no skips.")
+          PY

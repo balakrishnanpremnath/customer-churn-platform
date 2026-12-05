@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from scripts.train_baseline import FEATURES, TARGET
 from scripts.tune_random_forest import build_model
@@ -79,6 +80,7 @@ def test_chronological_outcome_windows():
     ]
 
 
+@pytest.mark.integration
 def test_frozen_snapshot_counts():
     config = load_config()
 

@@ -1,14 +1,137 @@
 
+import json
+import shutil
 from pathlib import Path
+
+import pandas as pd
+import pytest
 from streamlit.testing.v1 import AppTest
+from scripts.build_analytics import build_analytics
 
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = ROOT / "app" / "dashboard.py"
 
 
-def launch_dashboard():
-    return AppTest.from_file(
+
+def isolated_dashboard_root(tmp_path):
+    app_dir = tmp_path / "app"
+    app_dir.mkdir(parents=True)
+
+    shutil.copy2(
         DASHBOARD,
+        app_dir / "dashboard.py",
+    )
+
+    return tmp_path
+
+
+@pytest.fixture(
+    params=[
+        pytest.param("synthetic", id="synthetic"),
+        pytest.param(
+            "real",
+            marks=pytest.mark.integration,
+            id="real",
+        ),
+    ],
+)
+def analytics_root(request, tmp_path):
+    filenames = [
+        "analytics_summary.json",
+        "analytics_monthly.csv",
+        "analytics_countries.csv",
+    ]
+
+    if request.param == "real":
+        data_dir = ROOT / "data" / "processed"
+
+        for filename in filenames:
+            assert (data_dir / filename).is_file(), (
+                f"Required integration artifact missing: {filename}"
+            )
+
+        return ROOT
+
+    root = isolated_dashboard_root(tmp_path)
+
+    data_dir = root / "data" / "processed"
+    data_dir.mkdir(parents=True)
+
+    countries = [
+        "France", "Germany", "Netherlands",
+        "EIRE", "Spain", "Belgium",
+        "Portugal", "Sweden", "Norway",
+        "Italy", "Australia", "Switzerland",
+    ]
+
+    rows = []
+
+    months = pd.period_range(
+        "2009-12",
+        "2011-12",
+        freq="M",
+    )
+
+    for index, month in enumerate(months):
+        day = "01" if index == 0 else "09"
+        date = f"{month}-{day}"
+
+        rows.extend([
+            {
+                "invoice": f"UK-{index}",
+                "invoice_date": date,
+                "customer_id": f"UK-C{index % 5}",
+                "country": "United Kingdom",
+                "quantity": 2 + index % 4,
+                "line_revenue": float(
+                    100 + (index % 4) * 30 + index
+                ),
+            },
+            {
+                "invoice": f"UK-{index}",
+                "invoice_date": date,
+                "customer_id": f"UK-C{index % 5}",
+                "country": "United Kingdom",
+                "quantity": 2,
+                "line_revenue": 25.0,
+            },
+            {
+                "invoice": f"OTHER-{index}",
+                "invoice_date": date,
+                "customer_id": f"OTHER-C{index % 12}",
+                "country": countries[index % 12],
+                "quantity": 1 + index % 3,
+                "line_revenue": float(10 + index),
+            },
+        ])
+
+    summary, monthly, country_data = build_analytics(
+        pd.DataFrame(rows)
+    )
+
+    summary["data_source"] = "synthetic_test_purchases"
+
+    (data_dir / filenames[0]).write_text(
+        json.dumps(summary, indent=4),
+        encoding="utf-8",
+    )
+
+    monthly.to_csv(
+        data_dir / filenames[1],
+        index=False,
+    )
+
+    country_data.to_csv(
+        data_dir / filenames[2],
+        index=False,
+    )
+
+    return root
+
+
+def launch_dashboard(root=ROOT):
+    return AppTest.from_file(
+        root / "app" / "dashboard.py",
         default_timeout=20,
     ).run()
 
@@ -54,8 +177,8 @@ def test_explainable_ai_page():
 
 
 
-def test_historical_analytics_page():
-    app = launch_dashboard()
+def test_historical_analytics_page(analytics_root):
+    app = launch_dashboard(analytics_root)
 
     app.radio[0].set_value(
         "Historical Analytics"
@@ -68,7 +191,7 @@ def test_historical_analytics_page():
     )
 
     summary_path = (
-        ROOT / "data" / "processed"
+        analytics_root / "data" / "processed"
         / "analytics_summary.json"
     )
 
@@ -93,8 +216,8 @@ def test_historical_analytics_page():
         assert len(app.warning) >= 1
 
     
-def test_historical_analytics_chart_sections():
-    app = launch_dashboard()
+def test_historical_analytics_chart_sections(analytics_root):
+    app = launch_dashboard(analytics_root)
 
     app.radio[0].set_value(
         "Historical Analytics"
@@ -102,7 +225,7 @@ def test_historical_analytics_chart_sections():
 
     assert len(app.exception) == 0
 
-    data_dir = ROOT / "data" / "processed"
+    data_dir = analytics_root / "data" / "processed"
 
     summary_path = data_dir / "analytics_summary.json"
     monthly_path = data_dir / "analytics_monthly.csv"
@@ -131,12 +254,12 @@ def test_historical_analytics_chart_sections():
 
 
 
-def test_country_revenue_uk_filter():
+def test_country_revenue_uk_filter(analytics_root):
     import json
     import pandas as pd
     import pytest
 
-    data_dir = ROOT / "data" / "processed"
+    data_dir = analytics_root / "data" / "processed"
     summary_path = data_dir / "analytics_summary.json"
     country_path = data_dir / "analytics_countries.csv"
 
@@ -145,7 +268,7 @@ def test_country_revenue_uk_filter():
 
     country_data = pd.read_csv(country_path)
 
-    app = launch_dashboard()
+    app = launch_dashboard(analytics_root)
     app.radio[0].set_value("Historical Analytics").run()
 
     assert len(app.exception) == 0
@@ -207,14 +330,14 @@ def test_country_revenue_uk_filter():
 
 
 
-def test_analytics_csv_downloads(monkeypatch):
+def test_analytics_csv_downloads(monkeypatch, analytics_root):
     from io import BytesIO
 
     import pandas as pd
     import pytest
     import streamlit as st
 
-    data_dir = ROOT / "data" / "processed"
+    data_dir = analytics_root / "data" / "processed"
 
     required_files = [
         data_dir / "analytics_summary.json",
@@ -239,7 +362,7 @@ def test_analytics_csv_downloads(monkeypatch):
         st, "download_button", capture_download
     )
 
-    app = launch_dashboard()
+    app = launch_dashboard(analytics_root)
     app.radio[0].set_value("Historical Analytics").run()
 
     assert len(app.exception) == 0
@@ -307,7 +430,7 @@ def test_analytics_csv_downloads(monkeypatch):
 
 
 
-def test_monthly_date_range_filter(monkeypatch):
+def test_monthly_date_range_filter(monkeypatch, analytics_root):
     import json
     from io import BytesIO
 
@@ -315,7 +438,7 @@ def test_monthly_date_range_filter(monkeypatch):
     import pytest
     import streamlit as st
 
-    data_dir = ROOT / "data" / "processed"
+    data_dir = analytics_root / "data" / "processed"
 
     required_files = [
         data_dir / "analytics_summary.json",
@@ -343,7 +466,7 @@ def test_monthly_date_range_filter(monkeypatch):
         st, "download_button", capture_download
     )
 
-    app = launch_dashboard()
+    app = launch_dashboard(analytics_root)
     app.radio[0].set_value("Historical Analytics").run()
 
     assert len(app.exception) == 0
@@ -639,13 +762,13 @@ def test_monthly_date_range_filter(monkeypatch):
 
     verify_selection(complete_months)
 
-def test_average_invoice_revenue_zero_invoices(monkeypatch):
+def test_average_invoice_revenue_zero_invoices(monkeypatch, analytics_root):
     import json
 
     import pandas as pd
     import pytest
 
-    data_dir = ROOT / "data" / "processed"
+    data_dir = analytics_root / "data" / "processed"
 
     summary_path = data_dir / "analytics_summary.json"
     monthly_path = data_dir / "analytics_monthly.csv"
@@ -679,7 +802,7 @@ def test_average_invoice_revenue_zero_invoices(monkeypatch):
 
     monkeypatch.setattr(pd, "read_csv", mock_read_csv)
 
-    app = launch_dashboard()
+    app = launch_dashboard(analytics_root)
     app.radio[0].set_value("Historical Analytics").run()
 
     def get_average_metric():
@@ -737,14 +860,14 @@ def test_average_invoice_revenue_zero_invoices(monkeypatch):
     assert get_average_trace()["y"] == [100.0]
 
 
-def test_monthly_revenue_growth_edge_cases(monkeypatch):
+def test_monthly_revenue_growth_edge_cases(monkeypatch, analytics_root):
     import json
     from pathlib import Path
 
     import pandas as pd
     import pytest
 
-    data_dir = ROOT / "data" / "processed"
+    data_dir = analytics_root / "data" / "processed"
 
     summary_path = data_dir / "analytics_summary.json"
     monthly_path = data_dir / "analytics_monthly.csv"
@@ -788,7 +911,7 @@ def test_monthly_revenue_growth_edge_cases(monkeypatch):
 
     monkeypatch.setattr(pd, "read_csv", mock_read_csv)
 
-    app = launch_dashboard()
+    app = launch_dashboard(analytics_root)
     app.radio[0].set_value("Historical Analytics").run()
 
     def get_growth_trace():
@@ -877,4 +1000,23 @@ def test_monthly_revenue_growth_edge_cases(monkeypatch):
             neutral, positive, neutral, negative,
             neutral, neutral, negative,
         ],
+    )
+
+
+def test_historical_analytics_missing_artifacts(tmp_path):
+    root = isolated_dashboard_root(tmp_path)
+
+    app = launch_dashboard(root)
+
+    app.radio[0].set_value(
+        "Historical Analytics"
+    ).run()
+
+    assert len(app.exception) == 0
+    assert len(app.error) == 0
+    assert len(app.metric) == 0
+
+    assert any(
+        "Analytics summary not found." in warning.value
+        for warning in app.warning
     )

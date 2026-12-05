@@ -8,6 +8,7 @@ from scripts.build_churn_dataset import (
     LOOKBACK_DAYS,
     HORIZON_DAYS,
 )
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +94,7 @@ def test_snapshot_dates_are_chronological():
         )
 
 
+@pytest.mark.integration
 def test_generated_dataset_integrity():
     assert DATASET.is_file()
 
@@ -129,6 +131,7 @@ def test_generated_dataset_integrity():
     assert set(df["as_of_date"]) == expected_dates
 
 
+@pytest.mark.integration
 def test_expected_split_counts():
     df = pd.read_csv(DATASET)
 
@@ -140,6 +143,7 @@ def test_expected_split_counts():
     assert counts["validation"] == 2659
     assert counts["test"] == 2772
 
+@pytest.mark.integration
 def test_advanced_feature_integrity():
     df = pd.read_csv(DATASET)
 

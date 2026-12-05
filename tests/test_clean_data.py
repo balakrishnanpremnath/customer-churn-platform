@@ -7,6 +7,7 @@ from scripts.clean_data import (
     customer_id_as_text,
     positive_decimal,
 )
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +30,7 @@ def test_positive_decimal_validation():
     assert positive_decimal(float("nan")) is None
 
 
+@pytest.mark.integration
 def test_cleaned_dataset_integrity():
     assert CLEANED_FILE.is_file()
     assert REPORT_FILE.is_file()

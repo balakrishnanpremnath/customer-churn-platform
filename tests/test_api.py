@@ -24,10 +24,44 @@ CUSTOMER = {
 }
 
 
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
+class SyntheticModel:
+    def predict_proba(self, row):
+        import numpy as np
+
+        assert list(row.columns) == list(CUSTOMER)
+        assert row.iloc[0].to_dict() == CUSTOMER
+
+        return np.array([[0.25, 0.75]])
+
+
+@pytest.fixture(
+    scope="module",
+    params=[
+        pytest.param("synthetic", id="synthetic"),
+        pytest.param(
+            "real",
+            marks=pytest.mark.integration,
+            id="real",
+        ),
+    ],
+)
+def client(request):
+    from src.churn_platform import api
+
+    with pytest.MonkeyPatch.context() as patch:
+        if request.param == "synthetic":
+            patch.setattr(
+                api,
+                "load_trusted_model",
+                lambda: {
+                    "model": SyntheticModel(),
+                    "training_rows": 14987,
+                    "threshold": 0.5,
+                },
+            )
+
+        with TestClient(app) as test_client:
+            yield test_client
 
 
 def test_health_endpoint(client):
