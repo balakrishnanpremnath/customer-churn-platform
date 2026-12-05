@@ -403,7 +403,19 @@ Retain the reference metadata for comparison. Do not commit regenerated artifact
 
 Exact artifact hashes may depend on the software environment and serialization behavior.
 
-The complete clean-clone reproduction procedure has not yet been independently verified.
+Clean-environment reproducibility was verified on 2026-12-05 using a separate repository clone and virtual environment on Windows with Python 3.12.10.
+
+- All eight SHA-256 artifact comparisons matched exactly.
+- Seven artifacts were independently regenerated.
+- FastAPI and all four Streamlit dashboard pages were operational.
+- All 61 automated tests passed, with zero failures, zero skips, and two dependency deprecation warnings.
+- Dependency integrity checks reported no broken requirements.
+
+The original raw workbook was copied and verified, and the original held-out evaluation record was reused. The held-out evaluation was not repeated.
+
+Cross-platform reproducibility has not yet been established.
+
+See [Clean Environment Reproducibility Results](docs/reproducibility_results.md) for the complete verification report and limitations.
 
 ### Generate SHAP Explanations
 
@@ -509,7 +521,7 @@ The platform is intended for research, education, and portfolio demonstration.
 - [x] FastAPI prediction service
 - [x] Interactive Streamlit dashboard
 - [x] Automated testing
-- [ ] Clean-environment reproducibility verification
+- [x] Clean-environment reproducibility verification
 - [ ] Deployment and release preparation
 
 ## 20. Data Privacy and Responsible Use
