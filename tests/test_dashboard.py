@@ -123,6 +123,7 @@ def test_historical_analytics_chart_sections():
 
     if monthly_path.is_file():
         assert "Monthly Purchasing Customers" in headings
+        assert "Monthly Average Invoice Revenue" in headings
 
     if country_path.is_file():
         assert len(app.exception) == 0
@@ -391,6 +392,66 @@ def test_monthly_date_range_filter(monkeypatch):
         assert revenue_trace["x"] == expected_months
         assert customer_trace["x"] == expected_months
 
+        avg_invoice_trace = next(
+            trace for trace in traces
+            if trace.get("name") == "Average Invoice Revenue"
+        )
+
+        assert avg_invoice_trace["x"] == expected_months
+        assert avg_invoice_trace["mode"] == "lines+markers"
+        assert avg_invoice_trace["connectgaps"] is False
+
+        expected_avg_values = [
+            round(revenue / invoices, 2)
+            if invoices > 0 else None
+            for revenue, invoices in zip(
+                expected["revenue"],
+                expected["invoices"],
+            )
+        ]
+
+        actual_avg_values = avg_invoice_trace["y"]
+
+        assert len(actual_avg_values) == len(expected_avg_values)
+
+        for actual_value, expected_value in zip(
+            actual_avg_values, expected_avg_values
+        ):
+            if expected_value is None:
+                assert actual_value is None
+            else:
+                assert actual_value == pytest.approx(
+                    expected_value, rel=0, abs=1e-8
+                )
+
+        monthly_chart_names = {
+            "Monthly Revenue",
+            "Purchasing Customers",
+            "Average Invoice Revenue",
+        }
+
+        verified_chart_names = set()
+
+        for chart in app.get("plotly_chart"):
+            spec = json.loads(chart.proto.spec)
+
+            for trace in spec["data"]:
+                name = trace.get("name")
+
+                if name in monthly_chart_names:
+                    assert (
+                        spec["layout"]["xaxis"]["type"]
+                        == "category"
+                    )
+                    verified_chart_names.add(name)
+
+        assert verified_chart_names == monthly_chart_names
+
+        assert any(
+            "all three monthly charts" in caption.value
+            for caption in app.caption
+        )
+
         export = downloads["download_monthly_analytics"]
 
         assert export["file_name"] == (
@@ -403,7 +464,19 @@ def test_monthly_date_range_filter(monkeypatch):
 
         pd.testing.assert_frame_equal(actual, expected)
 
+        total_revenue = expected["revenue"].sum()
+        total_invoices = expected["invoices"].sum()
+
+        expected_avg_invoice_revenue = (
+            f"{total_revenue / total_invoices:,.2f}"
+            if total_invoices > 0
+            else "N/A"
+        )
+
         expected_period_metrics = {
+            "Selected Period Average Invoice Revenue": (
+                expected_avg_invoice_revenue
+            ),
             "Selected Period Revenue": (
                 f"{expected['revenue'].sum():,.2f}"
             ),
@@ -467,3 +540,100 @@ def test_monthly_date_range_filter(monkeypatch):
     ).run()
 
     verify_selection(complete_months)
+
+def test_average_invoice_revenue_zero_invoices(monkeypatch):
+    import json
+
+    import pandas as pd
+    import pytest
+
+    data_dir = ROOT / "data" / "processed"
+
+    summary_path = data_dir / "analytics_summary.json"
+    monthly_path = data_dir / "analytics_monthly.csv"
+
+    if not summary_path.is_file() or not monthly_path.is_file():
+        pytest.skip("Generated analytics files are unavailable")
+
+    synthetic_monthly = pd.DataFrame({
+        "month": ["2010-06", "2010-07", "2010-08"],
+        "purchase_lines": [0, 4, 9],
+        "invoices": [0, 2, 3],
+        "customers": [0, 2, 3],
+        "units": [0, 10, 30],
+        "revenue": [0.0, 200.0, 900.0],
+        "average_invoice_revenue": [None, 100.0, 300.0],
+    })
+
+    original_read_csv = pd.read_csv
+
+    def mock_read_csv(filepath_or_buffer, *args, **kwargs):
+        if isinstance(filepath_or_buffer, (str, Path)):
+            if (
+                Path(filepath_or_buffer).resolve()
+                == monthly_path.resolve()
+            ):
+                return synthetic_monthly.copy(deep=True)
+
+        return original_read_csv(
+            filepath_or_buffer, *args, **kwargs
+        )
+
+    monkeypatch.setattr(pd, "read_csv", mock_read_csv)
+
+    app = launch_dashboard()
+    app.radio[0].set_value("Historical Analytics").run()
+
+    def get_average_metric():
+        return next(
+            metric.value
+            for metric in app.metric
+            if metric.label
+            == "Selected Period Average Invoice Revenue"
+        )
+
+    def get_average_trace():
+        for chart in app.get("plotly_chart"):
+            spec = json.loads(chart.proto.spec)
+
+            for trace in spec["data"]:
+                if trace.get("name") == "Average Invoice Revenue":
+                    return trace
+
+        raise AssertionError("Average invoice chart not found")
+
+    assert len(app.exception) == 0
+    assert get_average_metric() == "220.00"
+
+    trace = get_average_trace()
+
+    assert trace["x"] == [
+        "2010-06", "2010-07", "2010-08"
+    ]
+
+    assert trace["y"] == [None, 100.0, 300.0]
+    assert trace["connectgaps"] is False
+
+    app.select_slider(
+        key="historical_month_range"
+    ).set_value(
+        ("2010-06", "2010-06")
+    ).run()
+
+    assert len(app.exception) == 0
+    assert get_average_metric() == "N/A"
+
+    trace = get_average_trace()
+
+    assert trace["x"] == ["2010-06"]
+    assert trace["y"] == [None]
+
+    app.select_slider(
+        key="historical_month_range"
+    ).set_value(
+        ("2010-07", "2010-07")
+    ).run()
+
+    assert len(app.exception) == 0
+    assert get_average_metric() == "100.00"
+    assert get_average_trace()["y"] == [100.0]

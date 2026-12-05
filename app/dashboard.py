@@ -217,7 +217,7 @@ elif page == "Historical Analytics":
                         f"Showing {len(selected_months)} of "
                         f"{len(complete_months)} complete months. "
                         "This filter applies to selected period KPIs, "
-                        "both monthly charts and the monthly CSV. "
+                        "all three monthly charts and the monthly CSV. "
                         "Historical summary "
                         "KPIs remain unchanged."
                     )
@@ -234,6 +234,12 @@ elif page == "Historical Analytics":
                     period_invoices = selected_months["invoices"].sum()
                     period_lines = selected_months["purchase_lines"].sum()
                     period_units = selected_months["units"].sum()
+
+                    period_avg_invoice_revenue = (
+                        period_revenue / period_invoices
+                        if period_invoices > 0
+                        else None
+                    )
 
                     p1, p2, p3, p4 = st.columns(4)
 
@@ -255,6 +261,21 @@ elif page == "Historical Analytics":
                     p4.metric(
                         "Selected Period Units",
                         f"{period_units:,.0f}",
+                    )
+
+                    st.metric(
+                        "Selected Period Average Invoice Revenue",
+                        (
+                            f"{period_avg_invoice_revenue:,.2f}"
+                            if period_avg_invoice_revenue is not None
+                            else "N/A"
+                        ),
+                    )
+
+                    st.caption(
+                        "Average invoice revenue is calculated as "
+                        "total selected period revenue divided by "
+                        "total selected period invoices."
                     )
 
                     st.caption(
@@ -283,6 +304,7 @@ elif page == "Historical Analytics":
                     )
 
                     fig.update_layout(
+                        xaxis_type="category",
                         title="Historical Monthly Revenue",
                         xaxis_title="Month",
                         yaxis_title="Revenue (source currency units)",
@@ -319,6 +341,7 @@ elif page == "Historical Analytics":
                     )
 
                     customer_fig.update_layout(
+                        xaxis_type="category",
                         xaxis_title="Month",
                         yaxis_title="Unique Purchasing Customers",
                         height=400,
@@ -333,6 +356,57 @@ elif page == "Historical Analytics":
                         "Customers are counted uniquely within "
                         "each month. A customer may appear in "
                         "multiple months. December 2011 is excluded."
+                    )
+
+                    st.divider()
+                    st.subheader("Monthly Average Invoice Revenue")
+
+                    monthly_avg_invoice_revenue = (
+                        selected_months["revenue"]
+                        .div(
+                            selected_months["invoices"].where(
+                                selected_months["invoices"] > 0
+                            )
+                        )
+                        .round(2)
+                    )
+
+                    avg_invoice_fig = go.Figure(
+                        go.Scatter(
+                            x=selected_months["month"].tolist(),
+                            y=[
+                                None if pd.isna(value) else float(value)
+                                for value in monthly_avg_invoice_revenue
+                            ],
+                            mode="lines+markers",
+                            name="Average Invoice Revenue",
+                            connectgaps=False,
+                            hovertemplate=(
+                                "Month: %{x}<br>"
+                                "Average Invoice Revenue: %{y:,.2f}"
+                                "<extra></extra>"
+                            ),
+                        )
+                    )
+
+                    avg_invoice_fig.update_layout(
+                        xaxis_type="category",
+                        xaxis_title="Month",
+                        yaxis_title="Average Invoice Revenue",
+                        height=400,
+                    )
+
+                    st.plotly_chart(
+                        avg_invoice_fig,
+                        width="stretch",
+                    )
+
+                    st.caption(
+                        "Monthly average invoice revenue is calculated "
+                        "as monthly revenue divided by monthly invoices. "
+                        "Months without invoices have no plotted value. "
+                        "Revenue is expressed in source currency units. "
+                        "December 2011 is excluded."
                     )
 
                     st.download_button(
